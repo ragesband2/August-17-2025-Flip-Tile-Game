@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flip Tile Game</title>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+            color: white;
+        }
+        
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            text-align: center;
+        }
+        
+        h1 {
+            margin-bottom: 20px;
+            font-size: 2.5em;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+        
+        .hud {
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            padding: 15px;
+            margin-bottom: 20px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+        }
+        
+        .level-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        
+        .progress-bar {
+            width: 200px;
+            height: 10px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: #4CAF50;
+            transition: width 0.3s ease;
+        }
+        
+        .instructions {
+            background: rgba(255,255,255,0.1);
+            padding: 10px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            font-size: 1.1em;
+        }
+        
+        .grid-container {
+            display: inline-block;
+            perspective: 1000px;
+        }
+        
+        .grid {
+            display: grid;
+            gap: 5px;
+            margin: 0 auto;
+            transform-style: preserve-3d;
+        }
+        
+        .tile {
+            width: 60px;
+            height: 60px;
+            background: linear-gradient(145deg, #ffffff, #e6e6e6);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 4px 4px 8px rgba(0,0,0,0.2),
+                        -4px -4px 8px rgba(255,255,255,0.7);
+            position: relative;
+            transform-style: preserve-3d;
+        }
+        
+        .tile:hover {
+            transform: scale(1.05);
+        }
+        
+        .tile.flipped {
+            background: linear-gradient(145deg, #ffd700, #ffb700);
+            box-shadow: inset 4px 4px 8px rgba(0,0,0,0.2),
+                       inset -4px -4px 8px rgba(255,255,255,0.7);
+        }
+        
+        .controls {
+            margin-top: 20px;
+        }
+        
+        button {
+            background: rgba(255,255,255,0.2);
+            border: none;
+            color: white;
+            padding: 12px 24px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 1em;
+            margin: 0 10px;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+        }
+        
+        button:hover {
+            background: rgba(255,255,255,0.3);
+            transform: translateY(-2px);
+        }
+        
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(76, 175, 80, 0.9);
+            color: white;
+            padding: 15px 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+            transform: translateX(400px);
+            transition: transform 0.3s ease;
+            z-index: 1000;
+        }
+        
+        .notification.show {
+            transform: translateX(0);
+        }
+        
+        @media (max-width: 600px) {
+            .tile {
+                width: 45px;
+                height: 45px;
+            }
+            
+            .level-info {
+                flex-direction: column;
+                gap: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧩 Flip Tile Game</h1>
+        
+        <div class="hud">
+            <div class="level-info">
+                <div>Level: <span id="current-level">1</span>/100</div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progress-fill"></div>
+                </div>
+                <div>Moves: <span id="moves-count">0</span></div>
+            </div>
+        </div>
+        
+        <div class="instructions" id="instructions">
+            Welcome to Flip Tile Game! Click tiles to flip them and their adjacent tiles. Match the target pattern to advance!
+        </div>
+        
+        <div class="grid-container">
+            <div class="grid" id="grid"></div>
+        </div>
+        
+        <div class="controls">
+            <button id="reset-btn">Reset Level</button>
+            <button id="hint-btn">Hint</button>
+            <button id="next-btn" disabled>Next Level</button>
+        </div>
+    </div>
+    
+    <div class="notification" id="notification"></div>
+
+    <script>
+        class FlipTileGame {
+            constructor() {
+                this.currentLevel = 1;
+                this.movesCount = 0;
+                this.gridSize = { rows: 3, cols: 3 };
+                this.grid = [];
+                this.targetGrid = [];
+                this.audioContext = null;
+                
+                this.initAudio();
+                this.initializeLevel();
+                this.renderGrid();
+                this.updateProgress();
+                this.setupEventListeners();
+                this.speak(`Welcome to Flip Tile Game! Starting level ${this.currentLevel}.`);
+            }
+            
+            initAudio() {
+                try {
+                    this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                } catch (e) {
+                    console.warn('Web Audio API not supported');
+                }
+            }
+            
+            playSound(frequency, duration = 0.2) {
+                if (!this.audioContext) return;
+                
+                const oscillator = this.audioContext.createOscillator();
+                const gainNode = this.audioContext.createGain();
+                
+                oscillator.connect(gainNode);
+                gainNode.connect(this.audioContext.destination);
+                
+                oscillator.frequency.value = frequency;
+                oscillator.type = 'square';
+                
+                gainNode.gain.setValueAtTime(0.3, this.audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + duration);
+                
+                oscillator.start(this.audioContext.currentTime);
+                oscillator.stop(this.audioContext.currentTime + duration);
+            }
+            
+            speak(text) {
+                if ('speechSynthesis' in window) {
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.rate = 1.1;
+                    utterance.pitch = 1.2;
+                    speechSynthesis.speak(utterance);
+                }
+            }
+            
+            initializeLevel() {
+                // Create empty grids
+                this.grid = Array(this.gridSize.rows).fill().map(() => Array(this.gridSize.cols).fill(false));
+                this.targetGrid = Array(this.gridSize.rows).fill().map(() => Array(this.gridSize.cols).fill(true));
+                
+                // Generate random initial state based on level
+                const complexity = Math.min(5, Math.ceil(this.currentLevel / 20));
+                const flips = Math.floor(Math.random() * complexity * 3) + 1;
+                
+                for (let i = 0; i < flips; i++) {
+                    const row = Math.floor(Math.random() * this.gridSize.rows);
+                    const col = Math.floor(Math.random() * this.gridSize.cols);
+                    this.flipTileInternal(row, col, false);
+                }
+                
+                // Update instructions
+                this.updateInstructions();
+            }
+            
+            flipTileInternal(row, col, countMove = true) {
+                // Flip current tile
+                this.grid[row][col] = !this.grid[row][col];
+                
+                // Flip adjacent tiles (up, down, left, right)
+                const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+                
+                directions.forEach(([dr, dc]) => {
+                    const newRow = row + dr;
+                    const newCol = col + dc;
+                    
+                    if (newRow >= 0 && newRow < this.gridSize.rows && newCol >= 0 && newCol < this.gridSize.cols) {
+                        this.grid[newRow][newCol] = !this.grid[newRow][newCol];
+                    }
+                });
+                
+                if (countMove) {
+                    this.movesCount++;
+                    document.getElementById('moves-count').textContent = this.movesCount;
+                }
+            }
+            
+            flipTile(row, col) {
+                this.flipTileInternal(row, col);
+                this.playSound(300 + Math.random() * 200);
+                this.renderGrid();
+                this.checkWinCondition();
+            }
+            
+            checkWinCondition() {
+                const isWon = this.grid.every((row, rIdx) => 
+                    row.every((cell, cIdx) => cell === this.targetGrid[rIdx][cIdx])
+                );
+                
+                if (isWon) {
+                    document.getElementById('next-btn').disabled = false;
+                    this.showNotification(`Level ${this.currentLevel} completed! 🎉`);
+                    this.speak(`Congratulations! You've completed level ${this.currentLevel}.`);
+                }
+            }
+            
+            renderGrid() {
+                const gridElement = document.getElementById('grid');
+                gridElement.innerHTML = '';
+                gridElement.style.gridTemplateColumns = `repeat(${this.gridSize.cols}, 1fr)`;
+                
+                for (let row = 0; row < this.gridSize.rows; row++) {
+                    for (let col = 0; col < this.gridSize.cols; col++) {
+                        const tile = document.createElement('div');
+                        tile.className = `tile ${this.grid[row][col] ? 'flipped' : ''}`;
+                        tile.dataset.row = row;
+                        tile.dataset.col = col;
+                        tile.addEventListener('click', () => this.flipTile(row, col));
+                        gridElement.appendChild(tile);
+                    }
+                }
+            }
+            
+            updateProgress() {
+                const progress = ((this.currentLevel - 1) / 99) * 100;
+                document.getElementById('progress-fill').style.width = `${progress}%`;
+            }
+            
+            updateInstructions() {
+                const instructions = [
+                    `Level ${this.currentLevel}: Click tiles to flip them and their adjacent tiles. Match the golden pattern.`,
+                    `Level ${this.currentLevel}: Try to reach the target pattern in minimum moves. Complexity increases with level.`,
+                    `Level ${this.currentLevel}: Watch out for the growing grid size as you progress through levels.`,
+                    `Level ${this.currentLevel}: Each level introduces new challenges. Good luck!`,
+                    `Level ${this.currentLevel}: Remember - flipping one tile affects its neighbors. Plan your moves carefully.`
+                ];
+                
+                document.getElementById('instructions').textContent = 
+                    instructions[this.currentLevel % instructions.length];
+            }
+            
+            showNotification(message) {
+                const notification = document.getElementById('notification');
+                notification.textContent = message;
+                notification.classList.add('show');
+                
+                setTimeout(() => {
+                    notification.classList.remove('show');
+                }, 3000);
+            }
+            
+            resetLevel() {
+                this.movesCount = 0;
+                document.getElementById('moves-count').textContent = '0';
+                this.initializeLevel();
+                this.renderGrid();
+                this.speak(`Level ${this.currentLevel} reset.`);
+            }
+            
+            nextLevel() {
+                if (this.currentLevel < 100) {
+                    this.currentLevel++;
+                    document.getElementById('current-level').textContent = this.currentLevel;
+                    document.getElementById('next-btn').disabled = true;
+                    
+                    // Increase grid size every 10 levels
+                    if (this.currentLevel % 10 === 1) {
+                        this.gridSize.rows = Math.min(8, this.gridSize.rows + 1);
+                        this.gridSize.cols = Math.min(8, this.gridSize.cols + 1);
+                    }
+                    
+                    this.resetLevel();
+                    this.updateProgress();
+                    this.speak(`Moving to level ${this.currentLevel}.`);
+                } else {
+                    this.showNotification('Congratulations! You\'ve completed all 100 levels! 🏆');
+                    this.speak('Amazing job! You have successfully completed all 100 levels of Flip Tile Game!');
+                }
+            }
+            
+            giveHint() {
+                // Find a tile that needs to be flipped
+                for (let row = 0; row < this.gridSize.rows; row++) {
+                    for (let col = 0; col < this.gridSize.cols; col++) {
+                        if (this.grid[row][col] !== this.targetGrid[row][col]) {
+                            this.showNotification(`Try flipping tile at row ${row+1}, column ${col+1}`);
+                            this.speak(`Hint: Try flipping the tile at position ${String.fromCharCode(65 + col)}${row+1}`);
+                            return;
+                        }
+                    }
+                }
+            }
+            
+            setupEventListeners() {
+                document.getElementById('reset-btn').addEventListener('click', () => this.resetLevel());
+                document.getElementById('hint-btn').addEventListener('click', () => this.giveHint());
+                document.getElementById('next-btn').addEventListener('click', () => this.nextLevel());
+            }
+        }
+        
+        // Initialize thegame when the page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            new FlipTileGame();
+        });
+    </script>
+</body>
+</html>
